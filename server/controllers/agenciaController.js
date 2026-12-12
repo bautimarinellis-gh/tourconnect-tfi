@@ -6,7 +6,7 @@ const Usuario = require('../models/Usuario');
 const AgenciaProducto = require('../models/AgenciaProducto');
 const { enviarInvitacion, enviarNotificacionDesactivacion, enviarNotificacionReactivacion } = require('../services/mailer');
 const { getSubscriptionPlan } = require('../utils/subscriptionPlans');
-const { vencimientoInvitacion } = require('../utils/invitacion');
+const { vencimientoInvitacion, hashTokenEnlace } = require('../utils/invitacion');
 const { registrarAuditoria } = require('../services/auditService');
 const { registrarCambioEstadoPersona } = require('../utils/historialEstadoPersona');
 const HistorialEstadoPersona = require('../models/HistorialEstadoPersona');
@@ -102,7 +102,7 @@ exports.createAgencia = async (req, res, next) => {
       email,
       rol: 'agencia',
       activo: false,
-      invite_token: inviteToken,
+      invite_token: hashTokenEnlace(inviteToken),
       invite_token_expires: inviteTokenExpires,
     });
     await nuevoUsuario.save({ session });

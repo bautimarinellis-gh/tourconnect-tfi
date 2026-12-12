@@ -19,7 +19,12 @@
  * se corre: conviene correrlo el día antes de la mesa, porque las
  * cotizaciones pendientes y aprobadas vencen solas a las 72 hs.
  *
- * Uso: node seeds/mesaFinalSeed.js
+ * Con --fecha se arma la base "como si se corriera" ese día a las 8:00 (hora
+ * argentina), para dejarla lista con anticipación: las cotizaciones quedan
+ * creadas cerca de esa fecha y no vencen antes. Mientras tanto, lo que está
+ * fechado después de hoy se ve con fecha futura.
+ *
+ * Uso: node seeds/mesaFinalSeed.js [--fecha AAAA-MM-DD]
  */
 
 const mongoose = require('mongoose');
@@ -158,9 +163,22 @@ async function guardar(Model, datos) {
 // Carga
 // ─────────────────────────────────────────────
 
+/** Instante de referencia: ahora, o el día de --fecha a las 8:00 de Argentina. */
+function instanteDeReferencia() {
+  const i = process.argv.indexOf('--fecha');
+  if (i < 0) return new Date();
+  const valor = process.argv[i + 1] || '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) throw new Error('Usá --fecha AAAA-MM-DD');
+  const fecha = new Date(`${valor}T08:00:00-03:00`);
+  if (Number.isNaN(fecha.getTime())) throw new Error(`Fecha inválida: ${valor}`);
+  if (fecha.getTime() < Date.now() - DIA) throw new Error('La fecha de --fecha no puede ser pasada.');
+  return fecha;
+}
+
 async function cargar() {
   const azar = crearAzar(20261112);
-  const ahora = new Date();
+  const ahora = instanteDeReferencia();
+  if (process.argv.includes('--fecha')) console.log(`📅 Base armada para el ${ahora.toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' })}`);
   const hoy = diaCalendario(ahora, 0);
   const inicioDeMes = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 1) + 3 * HORA);
   const cuenta = { cotizaciones: 0, reservas: 0, pagos: 0, auditoria: 0 };
@@ -546,6 +564,7 @@ async function cargar() {
     if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) {
       throw new Error('Faltan ADMIN_EMAIL y ADMIN_PASSWORD en el .env');
     }
+    instanteDeReferencia(); // valida --fecha antes de borrar nada
     await mongoose.connect(process.env.MONGO_URI);
     const base = mongoose.connection.name;
     if (base !== BASE_PERMITIDA) {

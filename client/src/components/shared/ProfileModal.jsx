@@ -8,6 +8,7 @@ import { Alert } from '../ui/Alert';
 import { Spinner } from '../ui/Spinner';
 import { useToast } from '../../hooks/useToast';
 import authService from '../../services/authService';
+import { validarPassword, AYUDA_PASSWORD } from '../../utils/politicaPassword';
 
 const ROLE_LABEL = {
   admin: 'Administrador',
@@ -51,8 +52,9 @@ export const ProfileModal = ({ isOpen, onClose }) => {
       setPasswordError('Completá todos los campos.');
       return;
     }
-    if (passwordNueva.length < 8) {
-      setPasswordError('La nueva contraseña debe tener al menos 8 caracteres.');
+    const errorPassword = validarPassword(passwordNueva);
+    if (errorPassword) {
+      setPasswordError(errorPassword);
       return;
     }
     if (passwordNueva !== passwordConfirmar) {
@@ -116,7 +118,7 @@ export const ProfileModal = ({ isOpen, onClose }) => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {passwordError && <Alert variant="error">{passwordError}</Alert>}
               <PasswordInput label="Contraseña actual" value={passwordActual} onChange={e => setPasswordActual(e.target.value)} />
-              <PasswordInput label="Nueva contraseña (mín. 8 caracteres)" value={passwordNueva} onChange={e => setPasswordNueva(e.target.value)} />
+              <PasswordInput label={`Nueva contraseña (${AYUDA_PASSWORD.toLowerCase()})`} value={passwordNueva} onChange={e => setPasswordNueva(e.target.value)} />
               <PasswordInput label="Confirmar nueva contraseña" value={passwordConfirmar} onChange={e => setPasswordConfirmar(e.target.value)} />
               <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
                 <Button variant="ghost" onClick={resetPasswordForm}>Cancelar</Button>

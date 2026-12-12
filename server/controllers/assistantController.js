@@ -41,7 +41,7 @@ function sanitizarHistorial(raw, permisos) {
         const consulta = validarConsulta(h.consulta, permisos);
         return consulta ? { pregunta, consulta } : null;
       }
-      if (intentCatalog[h.intent] && h.params && typeof h.params === 'object' && !Array.isArray(h.params)) {
+      if (typeof h.intent === 'string' && Object.hasOwn(intentCatalog, h.intent) && h.params && typeof h.params === 'object' && !Array.isArray(h.params)) {
         const params = Object.fromEntries(
           Object.entries(h.params)
             .filter(([k, v]) => PARAMS_BASICO.includes(k) && ['string', 'number'].includes(typeof v))
@@ -84,7 +84,9 @@ function registrarConsulta(datos) {
  *          algo inválido).
  */
 async function responderConIA(req, query, historial) {
-  if (!gemini.disponible()) return null;
+  // Tope diario propio por mayorista: si se alcanzó, va directo al modo básico.
+  if (!gemini.disponible(req.mayorista_id)) return null;
+  gemini.registrarUso(req.mayorista_id);
 
   let consulta;
   try {
@@ -237,8 +239,8 @@ async function responderModoBasico(req, query) {
  * @route   GET /api/v1/assistant/estado
  * @access  Private/Mayorista
  */
-exports.estado = (_req, res) => {
-  res.json({ success: true, ia: gemini.estado() });
+exports.estado = (req, res) => {
+  res.json({ success: true, ia: gemini.estado(req.mayorista_id) });
 };
 
 /**
@@ -276,7 +278,7 @@ exports.query = async (req, res, next) => {
 
     return res.json({
       ...respuesta,
-      ia: gemini.estado(),
+      ia: gemini.estado(req.mayorista_id),
       metadata: {
         ...(respuesta.metadata || {}),
         executed_at: new Date().toISOString(),

@@ -71,6 +71,8 @@ const usuarioSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // invite_token y reset_token guardan el hash SHA-256 del token que viaja
+    // en el link, nunca el token en claro (ver utils/invitacion.js).
     invite_token: {
       type: String,
       select: false,
@@ -100,6 +102,17 @@ const usuarioSchema = new mongoose.Schema(
       type: Number,
       select: false,
       default: 0,
+    },
+    // Bloqueo suave por cuenta: tras varios logins fallidos seguidos la cuenta
+    // espera unos minutos y se libera sola (complementa el límite por IP).
+    login_fallidos: {
+      type: Number,
+      select: false,
+      default: 0,
+    },
+    bloqueado_hasta: {
+      type: Date,
+      select: false,
     },
   },
   {
@@ -145,6 +158,8 @@ usuarioSchema.set('toJSON', {
     delete ret.reset_code_hash;
     delete ret.reset_code_expires;
     delete ret.reset_code_attempts;
+    delete ret.login_fallidos;
+    delete ret.bloqueado_hasta;
     delete ret.sesion_version;
     delete ret.__v;
     return ret;

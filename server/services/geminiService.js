@@ -12,6 +12,12 @@
  * Disyuntor: después de un error no se reintenta en cada pregunta (cada intento
  * fallido le costaría al usuario la espera del timeout). Se pausa la IA un
  * tiempo según el error, y mientras tanto el asistente responde en modo básico.
+ *
+ * Tope de gasto propio: además de la cuota de Google, hay un máximo diario de
+ * preguntas con IA por mayorista (GEMINI_CUOTA_DIARIA, 100 por defecto) y otro
+ * para todo el sistema (GEMINI_CUOTA_DIARIA_GLOBAL, 500). Al llegar al tope el
+ * asistente no se corta: sigue respondiendo en modo básico hasta la medianoche
+ * (hora argentina). Así una cuenta paga nunca puede dispararse por un abuso.
  */
 
 const { GoogleGenAI } = require('@google/genai');
@@ -22,13 +28,77 @@ const TIMEOUT_DEFAULT_MS = 10000;
 // Pausas del disyuntor según el tipo de error
 const PAUSA_LIMITE_POR_MINUTO_MS = 60 * 1000;
 const PAUSA_KEY_INVALIDA_MS = 10 * 60 * 1000;
-const PAUSA_ERROR_TEMPORAL_MS = 60 * 1000;
+// Un pico de demanda (503) suele durar segundos: la pausa es corta para que
+// el asistente vuelva a usar la IA enseguida.
+const PAUSA_ERROR_TEMPORAL_MS = 20 * 1000;
+const ESPERA_REINTENTO_MS = 700;
+// Modelo alternativo si el principal está saturado ("ninguno" lo desactiva).
+const MODELO_RESPALDO_DEFAULT = 'gemini-flash-lite-latest';
 
 const apiKey = process.env.GEMINI_API_KEY?.trim() || '';
 const modelo = process.env.GEMINI_MODEL?.trim() || MODELO_DEFAULT;
 const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS) || TIMEOUT_DEFAULT_MS;
+const modeloRespaldo = (() => {
+  const valor = process.env.GEMINI_MODELO_RESPALDO?.trim() || MODELO_RESPALDO_DEFAULT;
+  return valor === 'ninguno' || valor === modelo ? null : valor;
+})();
+
+/** Errores pasajeros del lado de Google: saturación (503), error interno o timeout. */
+function esErrorPasajero(error) {
+  const status = error?.status ?? error?.statusCode;
+  const mensaje = `${error?.message || ''} ${typeof error?.body === 'string' ? error.body : ''}`;
+  if ([500, 502, 503, 504].includes(status)) return true;
+  return !status && /timed? ?out|abort|UNAVAILABLE|overloaded|high demand|ECONNRESET|fetch failed/i.test(mensaje);
+}
+
+/** 429 del límite por minuto (no el diario): otro modelo tiene su propio cupo. */
+function esLimitePorMinuto(error) {
+  const status = error?.status ?? error?.statusCode;
+  const mensaje = `${error?.message || ''} ${typeof error?.body === 'string' ? error.body : ''}`;
+  return (status === 429 || /RESOURCE_EXHAUSTED/i.test(mensaje)) && !/per ?day|daily/i.test(mensaje);
+}
 
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
+
+// Uso diario de la IA (en memoria: se reinicia con el servidor y a la medianoche)
+const uso = { dia: null, global: 0, porMayorista: new Map() };
+
+const enteroPositivo = (valor, porDefecto) => {
+  const n = Number.parseInt(valor, 10);
+  return Number.isInteger(n) && n > 0 ? n : porDefecto;
+};
+const cuotaPorMayorista = () => enteroPositivo(process.env.GEMINI_CUOTA_DIARIA, 100);
+const cuotaGlobal = () => enteroPositivo(process.env.GEMINI_CUOTA_DIARIA_GLOBAL, 500);
+
+const diaArgentina = (now = new Date()) =>
+  now.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+
+function renovarDia() {
+  const hoy = diaArgentina();
+  if (uso.dia !== hoy) {
+    uso.dia = hoy;
+    uso.global = 0;
+    uso.porMayorista.clear();
+  }
+}
+
+/** ¿Se llegó al tope diario? Devuelve 'global', 'mayorista' o null. */
+function cuotaAgotada(mayoristaId) {
+  renovarDia();
+  if (uso.global >= cuotaGlobal()) return 'global';
+  if (mayoristaId && (uso.porMayorista.get(String(mayoristaId)) ?? 0) >= cuotaPorMayorista()) return 'mayorista';
+  return null;
+}
+
+/** Cuenta una pregunta respondida con IA (cada una usa hasta 2 llamadas a Gemini). */
+function registrarUso(mayoristaId) {
+  renovarDia();
+  uso.global += 1;
+  if (mayoristaId) {
+    const clave = String(mayoristaId);
+    uso.porMayorista.set(clave, (uso.porMayorista.get(clave) ?? 0) + 1);
+  }
+}
 
 // Estado del disyuntor (en memoria: se reinicia con el servidor)
 const disyuntor = {
@@ -88,16 +158,16 @@ function registrarFallo(error) {
   }
 }
 
-/** ¿Se puede intentar usar Gemini ahora mismo? */
-function disponible() {
-  return Boolean(ai) && Date.now() >= disyuntor.pausadoHasta;
+/** ¿Se puede intentar usar Gemini ahora mismo (para este mayorista, si se indica)? */
+function disponible(mayoristaId = null) {
+  return Boolean(ai) && Date.now() >= disyuntor.pausadoHasta && !cuotaAgotada(mayoristaId);
 }
 
 /**
  * Estado de la IA para mostrar en el widget.
  * @returns {{ estado: 'activa'|'no_configurada'|'sin_cuota'|'key_invalida'|'error', modelo: string|null, detalle: string|null }}
  */
-function estado() {
+function estado(mayoristaId = null) {
   if (!ai) {
     return {
       estado: 'no_configurada',
@@ -107,6 +177,13 @@ function estado() {
   }
   if (Date.now() < disyuntor.pausadoHasta) {
     return { estado: disyuntor.motivo, modelo, detalle: disyuntor.detalle };
+  }
+  if (cuotaAgotada(mayoristaId)) {
+    return {
+      estado: 'sin_cuota',
+      modelo,
+      detalle: 'Se alcanzó el tope diario de consultas con IA. El asistente sigue respondiendo en modo básico y se renueva a la medianoche.',
+    };
   }
   return { estado: 'activa', modelo, detalle: null };
 }
@@ -121,10 +198,37 @@ async function generarJSON({ instrucciones, entrada, schema, maxTokens = 512 }) 
     throw new Error('Gemini no está disponible.');
   }
 
-  try {
+  // Intentos: el modelo principal dos veces (si el primer error es pasajero)
+  // y después el de respaldo. Solo si fallan todos se pausa la IA.
+  const intentos = [modelo, modelo, modeloRespaldo].filter(Boolean);
+  let ultimoError;
+  for (let i = 0; i < intentos.length; i++) {
+    try {
+      return await pedirJSON({ modeloUsado: intentos[i], instrucciones, entrada, schema, maxTokens });
+    } catch (error) {
+      ultimoError = error;
+      const reintentable = esErrorPasajero(error) || (esLimitePorMinuto(error) && intentos[i + 1] !== intentos[i]);
+      if (!reintentable || i === intentos.length - 1) break;
+      // Tras un timeout no se repite el mismo modelo (serían otros 10 s de espera).
+      const fueTimeout = /timed? ?out|abort/i.test(error?.message || '');
+      if (fueTimeout && intentos[i + 1] === intentos[i]) {
+        i++;
+        if (i === intentos.length - 1) break;
+      }
+      console.warn(`[gemini] ${intentos[i]} falló (${error?.status ?? error?.message}); se reintenta con ${intentos[i + 1]}.`);
+      if (intentos[i + 1] === intentos[i]) await new Promise((r) => setTimeout(r, ESPERA_REINTENTO_MS));
+    }
+  }
+  // Una respuesta que no es JSON no es culpa del servicio: no pausa la IA.
+  if (!/JSON válido|no devolvió contenido/.test(ultimoError?.message || '')) registrarFallo(ultimoError);
+  throw ultimoError;
+}
+
+async function pedirJSON({ modeloUsado, instrucciones, entrada, schema, maxTokens }) {
+  {
     const interaction = await ai.interactions.create(
       {
-        model: modelo,
+        model: modeloUsado,
         system_instruction: instrucciones,
         input: entrada,
         // Nada de lo que se manda queda guardado del lado de Google como
@@ -144,10 +248,7 @@ async function generarJSON({ instrucciones, entrada, schema, maxTokens = 512 }) 
     } catch {
       throw new Error('Gemini devolvió una respuesta que no es JSON válido.');
     }
-  } catch (error) {
-    registrarFallo(error);
-    throw error;
   }
 }
 
-module.exports = { disponible, estado, generarJSON, msHastaReinicioCuota };
+module.exports = { disponible, estado, generarJSON, msHastaReinicioCuota, registrarUso, cuotaAgotada, esErrorPasajero };

@@ -42,4 +42,15 @@ const limiteWebhook = rateLimit({
   message: mensaje('Demasiadas notificaciones.'),
 });
 
-module.exports = { limiteAsistente, limiteExportacion, limiteWebhook };
+// Tope general por IP para toda la API. Es holgado a propósito (una pantalla
+// pide varios datos a la vez y en la demo varias personas pueden salir por la
+// misma red): solo frena scripts que martillan la API.
+const limiteGeneral = rateLimit({
+  windowMs: 60 * 1000,
+  max: Number.parseInt(process.env.LIMITE_GENERAL_POR_MINUTO ?? '600', 10) || 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: mensaje('Demasiadas solicitudes seguidas. Esperá un momento y volvé a intentar.'),
+});
+
+module.exports = { limiteAsistente, limiteExportacion, limiteWebhook, limiteGeneral };

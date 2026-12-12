@@ -1,5 +1,6 @@
 import {
   Building2,
+  DatabaseBackup,
   ClipboardList,
   FileBarChart,
   FileText,
@@ -63,6 +64,7 @@ export const NAV_ADMIN = [
   { name: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard, permiso: null, grupo: null },
   { name: 'Mayoristas', path: '/admin/mayoristas', icon: Building2, permiso: null, grupo: 'administracion' },
   { name: 'Auditoría', path: '/admin/auditoria', icon: ShieldCheck, permiso: null, grupo: 'control' },
+  { name: 'Respaldos', path: '/admin/respaldos', icon: DatabaseBackup, permiso: null, grupo: 'control' },
 ];
 
 /**

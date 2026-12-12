@@ -54,7 +54,7 @@ describe('authController: los operadores de Mongo no llegan a los filtros', () =
 describe('authController: normalización de email', () => {
   test('forgotPassword busca el email en minúsculas y sin espacios', async () => {
     findOne.mock.restore();
-    findOne = mock.method(Usuario, 'findOne', async () => null);
+    findOne = mock.method(Usuario, 'findOne', () => ({ select: async () => null }));
 
     const r = await ejecutar(authController.forgotPassword, { email: '  Ana@Mail.COM ' });
     assert.equal(r.status, 200);

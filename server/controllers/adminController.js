@@ -8,7 +8,7 @@ const Producto = require('../models/Producto');
 const Cotizacion = require('../models/Cotizacion');
 const { enviarInvitacion, enviarNotificacionDesactivacion, enviarNotificacionReactivacion } = require('../services/mailer');
 const { SUBSCRIPTION_PLAN_NAMES } = require('../utils/subscriptionPlans');
-const { vencimientoInvitacion } = require('../utils/invitacion');
+const { vencimientoInvitacion, hashTokenEnlace } = require('../utils/invitacion');
 const { registrarAuditoria } = require('../services/auditService');
 const { registrarCambioEstadoPersona } = require('../utils/historialEstadoPersona');
 const HistorialEstadoPersona = require('../models/HistorialEstadoPersona');
@@ -94,7 +94,7 @@ exports.crearMayorista = async (req, res, next) => {
       rol: 'mayorista',
       rol_id: rolAdministrador._id,
       activo: false,
-      invite_token: inviteToken,
+      invite_token: hashTokenEnlace(inviteToken),
       invite_token_expires: expiresIn,
     });
     await nuevoUsuario.save({ session });
@@ -256,7 +256,7 @@ exports.reenviarInvitacionMayorista = async (req, res, next) => {
 
     // Token nuevo: el link anterior deja de valer.
     const inviteToken = crypto.randomBytes(32).toString('hex');
-    usuario.invite_token = inviteToken;
+    usuario.invite_token = hashTokenEnlace(inviteToken);
     usuario.invite_token_expires = vencimientoInvitacion();
     await usuario.save();
 

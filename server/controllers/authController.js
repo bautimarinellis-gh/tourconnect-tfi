@@ -5,6 +5,8 @@ const { resolverContextoPersona, enriquecerUsuario } = require('../utils/persona
 const { resolverPermisosEfectivos } = require('../utils/permisos');
 const { registrarAuditoria } = require('../services/auditService');
 const { COOKIE, iniciarSesion, cerrarCookie, revocarToken } = require('../utils/sesion');
+const { hashTokenEnlace } = require('../utils/invitacion');
+const { validarPassword } = require('../utils/politicaPassword');
 
 // ---------------------
 // Helpers
@@ -14,6 +16,27 @@ const { COOKIE, iniciarSesion, cerrarCookie, revocarToken } = require('../utils/
 const RESET_CODE_TTL_MS = 15 * 60 * 1000; // 15 minutos
 const RESET_TOKEN_TTL_MS = 15 * 60 * 1000; // ventana para setear la nueva contraseña
 const MAX_INTENTOS_CODIGO = 5;
+
+// Bloqueo suave por cuenta. Holgado a propósito: frena a quien prueba
+// contraseñas desde varias IPs sin dejar afuera a alguien que se equivoca.
+const enteroPositivo = (valor, porDefecto) => {
+  const n = Number.parseInt(valor, 10);
+  return Number.isInteger(n) && n > 0 ? n : porDefecto;
+};
+const maxLoginFallidos = () => enteroPositivo(process.env.LOGIN_MAX_FALLIDOS, 10);
+const bloqueoLoginMs = () => enteroPositivo(process.env.LOGIN_BLOQUEO_MINUTOS, 10) * 60 * 1000;
+
+/** Suma un login fallido; al llegar al máximo bloquea la cuenta unos minutos. */
+const registrarLoginFallido = async (usuario) => {
+  const fallidos = (usuario.login_fallidos ?? 0) + 1;
+  const cambios = fallidos >= maxLoginFallidos()
+    ? { login_fallidos: 0, bloqueado_hasta: new Date(Date.now() + bloqueoLoginMs()) }
+    : { login_fallidos: fallidos };
+  await Usuario.updateOne({ _id: usuario._id }, { $set: cambios });
+};
+
+/** Campo trampa: invisible para una persona, los bots que llenan todo lo completan. */
+const esBot = (body) => typeof body?.sitio_web === 'string' && body.sitio_web.trim() !== '';
 
 const hashCodigo = (codigo) =>
   crypto.createHash('sha256').update(String(codigo)).digest('hex');
@@ -55,11 +78,15 @@ const login = async (req, res, next) => {
       });
     }
 
+    if (esBot(req.body)) {
+      return res.status(401).json({ success: false, message: 'Credenciales inválidas.' });
+    }
+
     if (!sonTextos(req.body.email, password)) return respuestaCamposInvalidos(res);
     const email = normalizarEmail(req.body.email);
 
     // Buscar usuario con password_hash incluido
-    const usuario = await Usuario.findOne({ email }).select('+password_hash');
+    const usuario = await Usuario.findOne({ email }).select('+password_hash +login_fallidos +bloqueado_hasta');
 
     if (!usuario) {
       await registrarAuditoria({
@@ -73,6 +100,23 @@ const login = async (req, res, next) => {
       return res.status(401).json({
         success: false,
         message: 'Credenciales inválidas.',
+      });
+    }
+
+    // Cuenta bloqueada por intentos fallidos: espera unos minutos y se libera sola.
+    if (usuario.bloqueado_hasta && usuario.bloqueado_hasta > new Date()) {
+      const minutos = Math.max(1, Math.ceil((usuario.bloqueado_hasta - Date.now()) / 60000));
+      await registrarAuditoria({
+        req,
+        accion: 'LOGIN_FALLIDO',
+        usuario_id: usuario._id,
+        mayorista_id: null,
+        resultado: 'fallido',
+        detalle: { email_intentado: email, motivo: 'cuenta_bloqueada_temporalmente' },
+      });
+      return res.status(429).json({
+        success: false,
+        message: `Demasiados intentos fallidos. Probá de nuevo en ${minutos} minuto${minutos === 1 ? '' : 's'}.`,
       });
     }
 
@@ -95,6 +139,7 @@ const login = async (req, res, next) => {
     const passwordValido = await usuario.compararPassword(password);
 
     if (!passwordValido) {
+      await registrarLoginFallido(usuario);
       await registrarAuditoria({
         req,
         accion: 'LOGIN_FALLIDO',
@@ -107,6 +152,11 @@ const login = async (req, res, next) => {
         success: false,
         message: 'Credenciales inválidas.',
       });
+    }
+
+    // Contraseña correcta: se limpia el contador de intentos fallidos.
+    if (usuario.login_fallidos || usuario.bloqueado_hasta) {
+      await Usuario.updateOne({ _id: usuario._id }, { $set: { login_fallidos: 0 }, $unset: { bloqueado_hasta: 1 } });
     }
 
     // Verificar que la cuenta de usuario esté activa. Acá ya tiene contraseña,
@@ -237,15 +287,13 @@ const setPassword = async (req, res, next) => {
 
     if (!sonTextos(invite_token, password)) return respuestaCamposInvalidos(res);
 
-    if (password.length < 8) {
-      return res.status(400).json({
-        success: false,
-        message: 'La contraseña debe tener al menos 8 caracteres.',
-      });
+    const errorPassword = validarPassword(password);
+    if (errorPassword) {
+      return res.status(400).json({ success: false, message: errorPassword });
     }
 
-    // Buscar usuario con el invite_token
-    const usuario = await Usuario.findOne({ invite_token }).select(
+    // Buscar usuario por el hash del token (en la base no se guarda en claro)
+    const usuario = await Usuario.findOne({ invite_token: hashTokenEnlace(invite_token) }).select(
       '+invite_token +invite_token_expires'
     );
 
@@ -309,7 +357,24 @@ const forgotPassword = async (req, res, next) => {
     if (!sonTextos(req.body.email)) return respuestaCamposInvalidos(res);
     const email = normalizarEmail(req.body.email);
 
-    const usuario = await Usuario.findOne({ email });
+    const respuestaGenerica = () => res.json({
+      success: true,
+      data: {
+        message: 'Si el email existe, recibirás un código para restablecer tu contraseña.',
+      },
+    });
+
+    if (esBot(req.body)) return respuestaGenerica();
+
+    const usuario = await Usuario.findOne({ email }).select('+reset_code_expires +reset_code_attempts');
+
+    // Si el código vigente ya agotó sus intentos, no se emite otro hasta que
+    // venza: pedir un código nuevo no reinicia el contador. Así son como mucho
+    // 5 intentos por cuenta cada 15 minutos.
+    const codigoVigente = Boolean(usuario?.reset_code_expires && usuario.reset_code_expires > new Date());
+    if (usuario && codigoVigente && (usuario.reset_code_attempts ?? 0) >= MAX_INTENTOS_CODIGO) {
+      return respuestaGenerica();
+    }
 
     if (!usuario) {
       // Por seguridad, no revelar si el email existe
@@ -326,7 +391,7 @@ const forgotPassword = async (req, res, next) => {
     const codigo = crypto.randomInt(100000, 1000000).toString();
     usuario.reset_code_hash = hashCodigo(codigo);
     usuario.reset_code_expires = new Date(Date.now() + RESET_CODE_TTL_MS);
-    usuario.reset_code_attempts = 0;
+    if (!codigoVigente) usuario.reset_code_attempts = 0;
     // Invalidar cualquier token de reset previo
     usuario.reset_token = undefined;
     usuario.reset_token_expires = undefined;
@@ -426,7 +491,7 @@ const verifyResetCode = async (req, res, next) => {
     usuario.reset_code_hash = undefined;
     usuario.reset_code_expires = undefined;
     usuario.reset_code_attempts = 0;
-    usuario.reset_token = resetToken;
+    usuario.reset_token = hashTokenEnlace(resetToken);
     usuario.reset_token_expires = new Date(Date.now() + RESET_TOKEN_TTL_MS);
     await usuario.save();
 
@@ -456,15 +521,13 @@ const resetPassword = async (req, res, next) => {
 
     if (!sonTextos(token, password)) return respuestaCamposInvalidos(res);
 
-    if (password.length < 8) {
-      return res.status(400).json({
-        success: false,
-        message: 'La contraseña debe tener al menos 8 caracteres.',
-      });
+    const errorPassword = validarPassword(password);
+    if (errorPassword) {
+      return res.status(400).json({ success: false, message: errorPassword });
     }
 
-    // Buscar usuario con el reset_token
-    const usuario = await Usuario.findOne({ reset_token: token }).select(
+    // Buscar usuario por el hash del token (en la base no se guarda en claro)
+    const usuario = await Usuario.findOne({ reset_token: hashTokenEnlace(token) }).select(
       '+reset_token +reset_token_expires'
     );
 
@@ -487,6 +550,9 @@ const resetPassword = async (req, res, next) => {
     usuario.password_hash = await Usuario.hashPassword(password);
     usuario.reset_token = undefined;
     usuario.reset_token_expires = undefined;
+    // Restablecer la clave también libera un bloqueo por intentos fallidos.
+    usuario.login_fallidos = 0;
+    usuario.bloqueado_hasta = undefined;
     await usuario.save();
 
     registrarAuditoria({
@@ -553,11 +619,9 @@ const changePassword = async (req, res, next) => {
 
     if (!sonTextos(password_actual, password_nueva)) return respuestaCamposInvalidos(res);
 
-    if (String(password_nueva).length < 8) {
-      return res.status(400).json({
-        success: false,
-        message: 'La nueva contraseña debe tener al menos 8 caracteres.',
-      });
+    const errorPassword = validarPassword(password_nueva);
+    if (errorPassword) {
+      return res.status(400).json({ success: false, message: errorPassword });
     }
 
     const usuario = await Usuario.findById(req.usuario.id).select('+password_hash');

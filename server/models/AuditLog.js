@@ -25,6 +25,9 @@ const ACCIONES = [
   'USUARIO_REACTIVADO',
   'RESET_FORZADO',
   'PLAN_MODIFICADO',
+  'RESPALDO_CREADO',
+  'RESPALDO_DESCARGADO',
+  'RESPALDO_RESTAURADO',
   // Negocio — decisiones sobre cotizaciones y condiciones comerciales
   'COTIZACION_APROBADA',
   'COTIZACION_RECHAZADA',

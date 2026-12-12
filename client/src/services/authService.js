@@ -1,8 +1,9 @@
 import api from './api';
 
 const authService = {
-  login: async (email, password) => {
-    const response = await api.post('/auth/login', { email, password });
+  // sitioWeb: campo trampa contra bots (ver CampoTrampa). Solo viaja si alguien lo llenó.
+  login: async (email, password, sitioWeb = '') => {
+    const response = await api.post('/auth/login', { email, password, ...(sitioWeb && { sitio_web: sitioWeb }) });
     return response.data;
   },
   logout: async () => {
@@ -13,8 +14,8 @@ const authService = {
     const response = await api.post('/auth/set-password', { invite_token: token, password });
     return response.data;
   },
-  forgotPassword: async (email) => {
-    const response = await api.post('/auth/forgot-password', { email });
+  forgotPassword: async (email, sitioWeb = '') => {
+    const response = await api.post('/auth/forgot-password', { email, ...(sitioWeb && { sitio_web: sitioWeb }) });
     return response.data;
   },
   verifyResetCode: async (email, codigo) => {

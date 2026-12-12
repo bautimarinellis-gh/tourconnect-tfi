@@ -34,10 +34,16 @@ const generarToken = (usuario, contexto) =>
     { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
   );
 
-/** Emite un token nuevo y lo deja en la cookie de sesión. */
+/**
+ * Emite un token nuevo y lo deja en la cookie de sesión. La cookie vence
+ * junto con el token (se toma su `exp`), así cambiar JWT_EXPIRES_IN no deja
+ * una cookie viva con un token ya vencido, ni al revés.
+ */
 const iniciarSesion = (res, usuario, contexto) => {
   const token = generarToken(usuario, contexto);
-  res.cookie(COOKIE, token, { ...opcionesCookie(), maxAge: DURACION_MS });
+  const { exp } = jwt.decode(token) || {};
+  const maxAge = exp ? Math.max(0, exp * 1000 - Date.now()) : DURACION_MS;
+  res.cookie(COOKIE, token, { ...opcionesCookie(), maxAge });
   return token;
 };
 

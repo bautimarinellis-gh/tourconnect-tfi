@@ -7,7 +7,35 @@ const { enviarInvitacion, enviarResetClave } = require('../services/mailer');
 const { registrarAuditoria } = require('../services/auditService');
 const { PERMISOS_NO_ASIGNABLES } = require('../utils/permisosCatalogo');
 
-const { vencimientoInvitacion } = require('../utils/invitacion');
+const { vencimientoInvitacion, hashTokenEnlace } = require('../utils/invitacion');
+
+const MAX_NOMBRE_ROL = 60;
+const MAX_NOMBRE_USUARIO = 100;
+
+/**
+ * Valida un texto obligatorio del body: tiene que ser string (un array como
+ * ["a@b.com"] pasaba porque String(["x"]) === "x"), no vacío y con tope.
+ */
+const leerTexto = (valor, campo, max) => {
+  if (typeof valor !== 'string' || !valor.trim()) {
+    throw error(`${campo} es obligatorio`, 400);
+  }
+  const limpio = valor.trim();
+  if (limpio.length > max) {
+    throw error(`${campo} no puede superar los ${max} caracteres`, 400);
+  }
+  return limpio;
+};
+
+/** Nombre de rol único por mayorista sin distinguir mayúsculas ("Ventas" = "ventas"). */
+const verificarNombreRolLibre = async (nombre, mayoristaId, excluirId) => {
+  const existente = await Rol.findOne({
+    nombre,
+    $or: [{ personalizado: false }, { mayorista_id: mayoristaId }],
+    ...(excluirId && { _id: { $ne: excluirId } }),
+  }).collation({ locale: 'es', strength: 2 });
+  if (existente) throw error('Ya existe un rol con ese nombre', 409);
+};
 
 const error = (message, statusCode) => {
   const err = new Error(message);
@@ -154,11 +182,9 @@ exports.getRoles = async (req, res, next) => {
  */
 exports.createRol = async (req, res, next) => {
   try {
-    const { nombre, permisos } = req.body;
-
-    if (!nombre || !String(nombre).trim()) {
-      throw error('El nombre del rol es obligatorio', 400);
-    }
+    const { permisos } = req.body;
+    const nombre = leerTexto(req.body.nombre, 'El nombre del rol', MAX_NOMBRE_ROL);
+    await verificarNombreRolLibre(nombre, req.mayorista_id);
 
     const idsPermisos = await resolverPermisosAsignables(permisos ?? []);
 
@@ -166,7 +192,7 @@ exports.createRol = async (req, res, next) => {
     // se fuerzan. Así un cliente no puede pedir un rol del sistema, ni uno
     // protegido, ni uno de otro mayorista.
     const rol = new Rol({
-      nombre: String(nombre).trim(),
+      nombre,
       ambito: 'Mayorista',
       personalizado: true,
       protegido: false,
@@ -206,10 +232,8 @@ exports.updateRol = async (req, res, next) => {
     const antes = { nombre: rol.nombre, permisos: rol.permisos.map(String) };
 
     if (nombre !== undefined) {
-      if (!String(nombre).trim()) {
-        throw error('El nombre del rol es obligatorio', 400);
-      }
-      rol.nombre = String(nombre).trim();
+      rol.nombre = leerTexto(nombre, 'El nombre del rol', MAX_NOMBRE_ROL);
+      await verificarNombreRolLibre(rol.nombre, req.mayorista_id, rol._id);
     }
 
     if (permisos !== undefined) {
@@ -316,16 +340,9 @@ exports.getUsuarios = async (req, res, next) => {
  */
 exports.createUsuario = async (req, res, next) => {
   try {
-    const { email, nombre, rol_id } = req.body;
-
-    if (!email || !String(email).trim()) {
-      throw error('El email es obligatorio', 400);
-    }
-    if (!nombre || !String(nombre).trim()) {
-      throw error('El nombre es obligatorio', 400);
-    }
-
-    const emailNormalizado = String(email).trim().toLowerCase();
+    const { rol_id } = req.body;
+    const emailNormalizado = leerTexto(req.body.email, 'El email', 254).toLowerCase();
+    const nombre = leerTexto(req.body.nombre, 'El nombre', MAX_NOMBRE_USUARIO);
 
     if (await Usuario.findOne({ email: emailNormalizado })) {
       throw error('El email ya está registrado', 400);
@@ -361,7 +378,7 @@ exports.createUsuario = async (req, res, next) => {
       mayorista_id: req.mayorista_id,
       rol_id: rolAsignado?._id ?? null,
       activo: false,
-      invite_token: inviteToken,
+      invite_token: hashTokenEnlace(inviteToken),
       invite_token_expires: vencimientoInvitacion(),
     });
 
@@ -527,13 +544,11 @@ exports.updateUsuario = async (req, res, next) => {
     const antes = { nombre: usuario.nombre, email: usuario.email };
 
     if (nombre !== undefined) {
-      if (!String(nombre).trim()) throw error('El nombre es obligatorio', 400);
-      usuario.nombre = String(nombre).trim();
+      usuario.nombre = leerTexto(nombre, 'El nombre', MAX_NOMBRE_USUARIO);
     }
 
     if (email !== undefined) {
-      const emailNormalizado = String(email).trim().toLowerCase();
-      if (!emailNormalizado) throw error('El email es obligatorio', 400);
+      const emailNormalizado = leerTexto(email, 'El email', 254).toLowerCase();
 
       if (emailNormalizado !== usuario.email) {
         const existente = await Usuario.findOne({
@@ -664,7 +679,7 @@ exports.resetearClave = async (req, res, next) => {
     }
 
     const resetToken = crypto.randomBytes(32).toString('hex');
-    usuario.reset_token = resetToken;
+    usuario.reset_token = hashTokenEnlace(resetToken);
     usuario.reset_token_expires = vencimientoInvitacion();
     // Invalida cualquier código de verificación del autoservicio que haya
     // quedado pendiente, para no dejar dos vías de reseteo abiertas a la vez.

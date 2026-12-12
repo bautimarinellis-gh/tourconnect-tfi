@@ -12,6 +12,10 @@ pnpm-debug.log*
 # Environment files
 .env
 .env.*
+!.env.example
+
+# Backups locales de la base (npm run backup)
+server/backups/
 
 # Build output
 dist/

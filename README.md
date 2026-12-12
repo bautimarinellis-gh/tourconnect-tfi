@@ -26,7 +26,11 @@ En `/`, quien no tiene sesión ve la página de presentación (con el mapa de ru
    | `ENABLE_EMAIL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | Envío de mails; con `ENABLE_EMAIL` distinto de `true` no se envía ninguno |
    | `JWT_EXPIRES_IN`, `INVITE_TOKEN_EXPIRES_HOURS`, `COTIZACION_EXPIRA_HORAS`, `TAREAS_PERIODICAS` | Opcionales: duración de la sesión (7d), de las invitaciones (48 h), de las cotizaciones (72 h) y si esta instancia corre los vencimientos (`true`) |
 
-   Las marcadas con (*) son obligatorias: sin ellas el servidor no arranca.
+   | `TRUST_PROXY`, `LIMITE_GENERAL_POR_MINUTO`, `LOGIN_MAX_POR_IP`, `LOGIN_MAX_FALLIDOS`, `LOGIN_BLOQUEO_MINUTOS` | Opcionales de seguridad: proxies delante de la API (0 en local), tope general por IP (600/min), intentos de login fallidos por IP (20 cada 15 minutos) y bloqueo suave por cuenta (10 fallos → 10 minutos) |
+   | `GEMINI_CUOTA_DIARIA`, `GEMINI_CUOTA_DIARIA_GLOBAL` | Opcionales: tope diario de preguntas con IA por mayorista (100) y total (500); al llegar, el asistente sigue en modo básico |
+   | `BACKUP_AUTOMATICO`, `BACKUP_CONSERVAR`, `BACKUP_CLAVE` | Opcionales: backup diario de la base en `server/backups/`, cuántos se conservan (7) y la clave con la que se cifran (AES-256-GCM) |
+
+   Las marcadas con (*) son obligatorias: sin ellas el servidor no arranca. El archivo `.env.example` tiene todas, listas para copiar.
 2. Instalar dependencias:
 
    ```bash
@@ -51,7 +55,7 @@ Al arrancar, el servidor crea solo el catálogo de permisos y el rol Administrad
 
 `npm run seed:mesa` (desde `server/`) **vacía y vuelve a cargar** la base `tourconnect_mesa` con un año de operación: catálogo, márgenes por agencia, cotizaciones en todos sus estados, reservas con su historial, pagos manuales y con Mercado Pago de prueba, rechazos, devoluciones, grupos de seguridad y auditoría. Solo corre si el `MONGO_URI` apunta a esa base.
 
-Las fechas se calculan desde el día en que se corre y las cotizaciones vencen solas a las 72 horas: conviene correrlo el día antes de mostrar la app.
+Las fechas se calculan desde el día en que se corre y las cotizaciones vencen solas a las 72 horas: conviene correrlo el día antes de mostrar la app. Para dejarla lista con anticipación: `node seeds/mesaFinalSeed.js --fecha AAAA-MM-DD` la arma como si se corriera ese día a las 8:00 (lo fechado después de hoy se ve con fecha futura hasta entonces).
 
 ### Usuarios
 
@@ -64,6 +68,12 @@ Las fechas se calculan desde el día en que se corre y las cotizaciones vencen s
 Son los únicos tres usuarios que pueden iniciar sesión. Las otras seis agencias del mayorista ("Viajes del Sur", "Norte Turismo", etc.) tienen usuario pero no contraseña: están para que los reportes y el asistente tengan con qué comparar.
 
 `npm run seed:admin` crea solo el admin (con las variables del `.env`), para arrancar una base vacía.
+
+### Backups
+
+`npm run backup` (desde `server/`) exporta toda la base a un archivo con fecha en `server/backups/` (fuera del repositorio) y conserva los últimos 7. `npm run restore -- --confirmar` restaura el más reciente; con `--base otra_base` lo carga en otra base del cluster para probarlo sin tocar la de la demo. Con `BACKUP_AUTOMATICO=true` el servidor hace uno por día solo. Con `BACKUP_CLAVE` los respaldos se guardan comprimidos y cifrados (`.tcbk`): solo el servidor puede leerlos.
+
+El administrador también los gestiona desde **Respaldos** en su panel: crear uno en el momento, descargarlo (cifrado) y restaurarlo. Antes de restaurar se guarda un respaldo del estado actual, y la restauración desde la pantalla no pisa la auditoría ni las sesiones revocadas.
 
 ---
 

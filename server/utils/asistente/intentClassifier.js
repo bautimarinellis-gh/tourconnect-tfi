@@ -26,6 +26,9 @@ const CONFIDENCE_THRESHOLD = 0.20;
 // Previene que una keyword de peso 1 en una query de 2-3 tokens pase solo por ratio.
 const MIN_SCORE = 2;
 
+// Temas que el modo básico no cubre (los responde solo el modo IA).
+const FUERA_DE_ALCANCE = /\b(cancel\w*|porcentaje|tasa|convers\w*|conviert\w*|promedio|ticket|evoluci\w*|compar\w*|contra|versus|vs|pagos?|salen|salidas?|proxim\w*|viene)\b/;
+
 // Palabras que no aportan a la intención: conectores y verbos de relleno
 // ("dame", "mostrame") y el vocabulario de tiempo, que es un parámetro y no
 // define qué se pregunta. No entran en el denominador de la confidence, así
@@ -260,6 +263,13 @@ function classify(query, context = {}) {
 
   if (tokens.length === 0) {
     return { intent: 'unknown', confidence: 0, params: {} };
+  }
+
+  // Preguntas que ninguna de las 6 consultas fijas responde: mejor decir que
+  // no se entendió (y mostrar ejemplos) que contestar otra cosa. Por ejemplo,
+  // "¿qué agencia me cancela más?" respondía el ranking de agencias.
+  if (FUERA_DE_ALCANCE.test(normalize(query))) {
+    return { intent: 'unknown', confidence: 0, params: {}, motivo: 'fuera_de_alcance' };
   }
 
   let bestIntent = null;

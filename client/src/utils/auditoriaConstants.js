@@ -17,6 +17,9 @@ export const ACCION_LABELS = {
   USUARIO_REACTIVADO:         'Usuario reactivado',
   RESET_FORZADO:              'Reseteo de clave enviado',
   PLAN_MODIFICADO:            'Plan de suscripción modificado',
+  RESPALDO_CREADO:            'Respaldo de la base creado',
+  RESPALDO_DESCARGADO:        'Respaldo de la base descargado',
+  RESPALDO_RESTAURADO:        'Respaldo de la base restaurado',
   COTIZACION_APROBADA:        'Cotización aprobada',
   COTIZACION_RECHAZADA:       'Cotización rechazada',
   COTIZACION_CANCELADA:       'Cotización cancelada',
@@ -42,6 +45,7 @@ const SEGURIDAD_ADMIN = [
   'LOGIN_EXITOSO', 'LOGIN_FALLIDO', 'LOGOUT',
   'RESET_PASSWORD', 'CAMBIO_PASSWORD', 'USUARIO_ACTIVADO',
   'USUARIO_CREADO', 'USUARIO_DESACTIVADO', 'USUARIO_REACTIVADO', 'PLAN_MODIFICADO',
+  'RESPALDO_CREADO', 'RESPALDO_DESCARGADO', 'RESPALDO_RESTAURADO',
 ];
 const NEGOCIO_ADMIN = [];
 

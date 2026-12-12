@@ -80,6 +80,17 @@ exports.createCotizacion = async (req, res, next) => {
       });
     }
 
+    // Solo valores simples: un array (["id"]) pasaba la validación porque
+    // String(["x"]) === "x" y Mongoose lo convertía al guardar.
+    const fechaFinBody = req.body.fecha_fin;
+    if (typeof producto_id !== 'string' || typeof fecha_inicio !== 'string'
+      || (fechaFinBody !== undefined && fechaFinBody !== null && typeof fechaFinBody !== 'string')) {
+      return res.status(400).json({
+        success: false,
+        message: 'Los datos de la cotización no tienen un formato válido.'
+      });
+    }
+
     if (!Number.isInteger(pasajeros) || pasajeros < 1 || pasajeros > MAX_PASAJEROS) {
       return res.status(400).json({
         success: false,

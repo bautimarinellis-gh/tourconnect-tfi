@@ -49,6 +49,8 @@ class MercadoPagoError extends Error {
     // Lo que respondió MP (status HTTP y cause[0].code), para distinguir errores puntuales.
     this.httpStatus = httpStatus;
     this.codigo = codigo;
+    // El mensaje es un texto propio (el detalle de MP va en `detalle`, solo al log).
+    this.publico = true;
   }
 }
 

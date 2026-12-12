@@ -5,6 +5,8 @@ import { Input } from '../../components/ui/Input';
 import { PasswordInput } from '../../components/ui/PasswordInput';
 import { Alert } from '../../components/ui/Alert';
 import { AuthShell, AuthLogo } from '../../components/shared/AuthShell';
+import { CampoTrampa } from '../../components/shared/CampoTrampa';
+import { validarPassword, AYUDA_PASSWORD } from '../../utils/politicaPassword';
 import authService from '../../services/authService';
 import './auth.css';
 import logoImg from '/logo.png';
@@ -30,6 +32,7 @@ export const ResetPassword = () => {
 
   const [paso, setPaso] = useState(tokenDeLink ? PASOS.PASSWORD : PASOS.EMAIL);
   const [email, setEmail] = useState('');
+  const [sitioWeb, setSitioWeb] = useState('');
   const [codigo, setCodigo] = useState('');
   const [resetToken, setResetToken] = useState(tokenDeLink || '');
   const [nuevaPassword, setNuevaPassword] = useState('');
@@ -54,7 +57,7 @@ export const ResetPassword = () => {
 
     setLoading(true);
     try {
-      await authService.forgotPassword(email);
+      await authService.forgotPassword(email, sitioWeb);
       // La respuesta es genérica exista o no el email (anti-enumeración):
       // siempre avanzamos al paso del código.
       setInfo('Si el email existe, vas a recibir un código de verificación.');
@@ -75,7 +78,7 @@ export const ResetPassword = () => {
     setCodigo('');
     setLoading(true);
     try {
-      await authService.forgotPassword(email);
+      await authService.forgotPassword(email, sitioWeb);
       setInfo('Si el email existe, vas a recibir un nuevo código.');
     } catch (err) {
       setError(
@@ -115,8 +118,9 @@ export const ResetPassword = () => {
     e.preventDefault();
     setError('');
 
-    if (nuevaPassword.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres.');
+    const errorPassword = validarPassword(nuevaPassword);
+    if (errorPassword) {
+      setError(errorPassword);
       return;
     }
 
@@ -153,6 +157,7 @@ export const ResetPassword = () => {
 
           {paso === PASOS.EMAIL && (
             <form onSubmit={handleEnviarCodigo} className="auth-form">
+              <CampoTrampa value={sitioWeb} onChange={setSitioWeb} />
               <Input
                 label="Email"
                 type="email"
@@ -201,7 +206,7 @@ export const ResetPassword = () => {
                 label="Nueva contraseña"
                 value={nuevaPassword}
                 onChange={(e) => setNuevaPassword(e.target.value)}
-                placeholder="Mínimo 8 caracteres"
+                placeholder={AYUDA_PASSWORD}
               />
               <div>
                 <PasswordInput

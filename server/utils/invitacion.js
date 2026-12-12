@@ -7,6 +7,8 @@
  * se aplica y el que se le informa al usuario no pueden quedar distintos.
  */
 
+const crypto = require('crypto');
+
 const HORAS_POR_DEFECTO = 48;
 
 const horasInvitacion = () => {
@@ -17,4 +19,14 @@ const horasInvitacion = () => {
 /** Fecha de vencimiento de un link emitido ahora. */
 const vencimientoInvitacion = () => new Date(Date.now() + horasInvitacion() * 60 * 60 * 1000);
 
-module.exports = { horasInvitacion, vencimientoInvitacion };
+/**
+ * Los tokens de los links (invitación y reseteo de clave) se guardan
+ * hasheados con SHA-256, igual que el código de 6 dígitos: el link del mail
+ * lleva el token en claro, pero en la base queda solo el hash. Si alguien
+ * leyera la base, no podría usar una invitación o un reseteo pendiente para
+ * tomar la cuenta. Alcanza con SHA-256 (sin sal ni bcrypt) porque el token es
+ * aleatorio de 256 bits: no hay diccionario posible.
+ */
+const hashTokenEnlace = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
+
+module.exports = { horasInvitacion, vencimientoInvitacion, hashTokenEnlace };

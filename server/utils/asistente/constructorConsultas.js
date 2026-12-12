@@ -303,7 +303,9 @@ function filtroEstadoReserva(c) {
   }
   if (c.filtros.estado.length) return { $in: c.filtros.estado };
   // Por defecto no se cuentan las canceladas, salvo que se agrupe por estado
-  if (c.agrupar_por === 'estado' || c.modo === 'listado') return null;
+  // Un listado por fecha de creación muestra todo; uno por fecha de viaje
+  // ("qué viajes salen…") no incluye los cancelados, porque no salen.
+  if (c.agrupar_por === 'estado' || (c.modo === 'listado' && c.fecha !== 'viaje')) return null;
   return { $ne: 'cancelada' };
 }
 

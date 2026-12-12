@@ -8,7 +8,9 @@
     "dev": "nodemon index.js",
     "test": "node --test \"tests/**/*.test.js\"",
     "seed:admin": "node seeds/adminSeed.js",
-    "seed:mesa": "node seeds/mesaFinalSeed.js"
+    "seed:mesa": "node seeds/mesaFinalSeed.js",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js"
   },
   "license": "ISC",
   "devDependencies": {
@@ -21,13 +23,13 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
-    "express": "^4.21.2",
+    "express": "^4.22.3",
     "express-rate-limit": "^8.5.2",
     "helmet": "^8.2.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.23.0",
     "morgan": "^1.10.0",
-    "nodemailer": "^6.10.1",
+    "nodemailer": "^10.6.0",
     "pdfkit": "^0.19.1"
   }
 }

@@ -404,11 +404,12 @@ exports.cancelarReserva = async (req, res, next) => {
         });
       } catch (error) {
         if (!(error instanceof mercadoPago.MercadoPagoError)) throw error;
+        console.error('[MercadoPago] Falló la devolución:', error.detalle ?? error.message);
         await session.abortTransaction();
         session.endSession();
         return res.status(502).json({
           success: false,
-          message: `No se pudo devolver el pago en Mercado Pago (${error.detalle || error.message}). La reserva no se canceló.`,
+          message: `No se pudo devolver el pago en Mercado Pago (${error.message}). La reserva no se canceló.`,
         });
       }
       if (devoluciones.error) {
@@ -473,6 +474,8 @@ exports.cancelarReserva = async (req, res, next) => {
 // PAGOS
 // =============================================
 
+const METODOS_PAGO_MANUAL = ['transferencia', 'efectivo', 'cheque', 'otro'];
+
 exports.informarPago = async (req, res, next) => {
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -488,6 +491,17 @@ exports.informarPago = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: 'Los campos metodo, fecha_pago y monto son obligatorios',
+      });
+    }
+
+    // Pago informado a mano: "mercadopago" lo pone solo el flujo de la pasarela
+    // (con el pago verificado contra la API de MP), nunca el cliente.
+    if (!METODOS_PAGO_MANUAL.includes(metodo)) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(400).json({
+        success: false,
+        message: `Método de pago inválido. Opciones: ${METODOS_PAGO_MANUAL.join(', ')}`,
       });
     }
 

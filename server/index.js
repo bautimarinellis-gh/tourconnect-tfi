@@ -12,14 +12,18 @@ cargarEnv();
 
 const connectDB = require('./config/db');
 const { sanitizeInput } = require('./middlewares/sanitizeInput');
+const { limiteGeneral } = require('./middlewares/limitadores');
+const { manejarErrores } = require('./middlewares/manejoErrores');
 
 // Crear app de Express
 const app = express();
 
-// Confía en el primer proxy (Nginx en producción). Sin esto, express-rate-limit
-// y auditService.getIp() leen X-Forwarded-For sin validar que venga de un
-// proxy conocido: la IP auditada es spoofeable y el rate limit, evadible.
-app.set('trust proxy', 1);
+// Cuántos proxies hay delante (Nginx en producción: TRUST_PROXY=1). En local no
+// hay ninguno y queda apagado: si se confiara igual, cualquier cliente podría
+// mandar un X-Forwarded-For inventado, falsear la IP auditada y esquivar los
+// límites por IP.
+const proxiesConfiables = Number.parseInt(process.env.TRUST_PROXY ?? '0', 10);
+app.set('trust proxy', proxiesConfiables > 0 ? proxiesConfiables : false);
 
 // ---------------------
 // Middlewares globales
@@ -28,9 +32,13 @@ app.use(helmet());
 // gzip de las respuestas: los listados JSON se achican varias veces.
 app.use(compression());
 
+// Un solo origen (el front), con cookies, y solo los métodos y headers que usa.
 app.use(cors({
   origin: process.env.CLIENT_URL || 'http://localhost:5173',
   credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  allowedHeaders: ['Content-Type'],
+  maxAge: 600,
 }));
 app.use(cookieParser());
 app.use(express.json({ limit: '100kb' }));
@@ -41,6 +49,8 @@ app.use('/api/v1/webhooks', require('./routes/webhookRoute'));
 // Después de parsear body y query: rechaza claves que Mongo leería como
 // operadores ($ne, $gt, ...) antes de que lleguen a cualquier controller.
 app.use(sanitizeInput);
+// Tope general por IP para toda la API: holgado, no molesta al uso normal.
+app.use('/api/v1', limiteGeneral);
 
 // Logger HTTP solo en desarrollo
 if (process.env.NODE_ENV !== 'production') {
@@ -50,17 +60,11 @@ if (process.env.NODE_ENV !== 'production') {
 // ---------------------
 // Rutas
 // ---------------------
-// Ruta de health-check
-// Incluye el estado de la base: sin Mongo la API no sirve, así que responde 503.
+// Ruta de health-check (pública): solo dice si la API puede atender; sin Mongo
+// responde 503. El detalle interno (entorno, tareas periódicas) no se expone.
 app.get('/api/v1/health', (_req, res) => {
   const baseConectada = mongoose.connection.readyState === 1;
-  res.status(baseConectada ? 200 : 503).json({
-    status: baseConectada ? 'ok' : 'degradado',
-    base_de_datos: baseConectada ? 'conectada' : 'desconectada',
-    tareas_periodicas: estadoTareas,
-    timestamp: new Date().toISOString(),
-    entorno: process.env.NODE_ENV || 'development',
-  });
+  res.status(baseConectada ? 200 : 503).json({ status: baseConectada ? 'ok' : 'degradado' });
 });
 
 // Módulo 2 — Auth
@@ -109,55 +113,7 @@ app.use((_req, res) => {
 // ---------------------
 // Manejo global de errores
 // ---------------------
-// eslint-disable-next-line no-unused-vars
-app.use((err, _req, res, _next) => {
-  console.error('💥 Error:', err.stack);
-
-  // Errores de validación de Mongoose
-  if (err.name === 'ValidationError') {
-    const mensajes = Object.values(err.errors).map((e) => e.message);
-    return res.status(400).json({
-      success: false,
-      message: 'Error de validación',
-      errors: mensajes,
-    });
-  }
-
-  // Errores de cast (ObjectId inválido)
-  if (err.name === 'CastError') {
-    return res.status(400).json({
-      success: false,
-      message: `Recurso no encontrado con id: ${err.value}`,
-    });
-  }
-
-  // Errores de clave duplicada
-  if (err.code === 11000) {
-    const campo = Object.keys(err.keyValue).join(', ');
-    return res.status(400).json({
-      success: false,
-      message: `Valor duplicado para el campo: ${campo}`,
-    });
-  }
-
-  // Conflicto de escritura entre dos transacciones simultáneas (p. ej. doble
-  // clic al confirmar una reserva): la que llegó primero ya se aplicó, la otra
-  // se abortó sin cambios. No es un error del servidor.
-  if (err.hasErrorLabel?.('TransientTransactionError') || err.code === 112) {
-    return res.status(409).json({
-      success: false,
-      message: 'La operación se cruzó con otra al mismo tiempo. Actualizá la pantalla y revisá el estado.',
-    });
-  }
-
-  // Error genérico
-  const statusCode = err.statusCode || 500;
-  res.status(statusCode).json({
-    success: false,
-    message: err.message || 'Error interno del servidor',
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
-  });
-});
+app.use(manejarErrores);
 
 // ---------------------
 // Iniciar servidor
@@ -167,6 +123,7 @@ const { checkCotizacionesVencidas } = require('./utils/cotizacionVencimiento');
 const { cancelarReservasVencidas, cerrarReservasFinalizadas } = require('./utils/reservaVencimiento');
 const { bootstrapSeguridad } = require('./utils/bootstrapSeguridad');
 const { completarTenantReservas } = require('./utils/completarTenantReservas');
+const { programarBackupDiario } = require('./utils/backup');
 
 const startServer = async () => {
   await connectDB();
@@ -200,6 +157,9 @@ const startServer = async () => {
   const server = app.listen(PORT, () => {
     console.log(`🚀 TourConnect corriendo en puerto ${PORT} [${process.env.NODE_ENV || 'development'}]`);
 
+    // Backup diario de la base en server/backups/ (con BACKUP_AUTOMATICO=true).
+    programarBackupDiario();
+
     // Tareas periódicas: al iniciar y cada 1 hora. Vencen las cotizaciones
     // fuera de plazo, cancelan las reservas cuyo viaje pasó sin pago y cierran
     // las pagadas cuyo viaje ya terminó. Con TAREAS_PERIODICAS=false no
@@ -228,7 +188,7 @@ const startServer = async () => {
   process.on('SIGINT', () => apagar('SIGINT'));
 };
 
-// Estado de las tareas periódicas, expuesto en /health.
+// Estado de las tareas periódicas (para los logs).
 const estadoTareas = { ultima_ejecucion: null, en_ejecucion: false, ultimo_error: null };
 let intervaloTareas = null;
 

@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button';
 import { PasswordInput } from '../../components/ui/PasswordInput';
 import { Alert } from '../../components/ui/Alert';
 import authService from '../../services/authService';
+import { validarPassword } from '../../utils/politicaPassword';
 import './auth.css';
 import logoImg from '/logo.png';
 import { AuthShell, AuthLogo } from '../../components/shared/AuthShell';
@@ -28,8 +29,9 @@ export const SetPassword = () => {
       return;
     }
 
-    if (password.length < 6) {
-      setError('La contraseña debe tener al menos 6 caracteres.');
+    const errorPassword = validarPassword(password);
+    if (errorPassword) {
+      setError(errorPassword);
       return;
     }
 
@@ -44,7 +46,7 @@ export const SetPassword = () => {
       setSuccess(true);
       setTimeout(() => navigate('/login'), 3000);
     } catch (err) {
-      setError(err.response?.data?.mensaje || 'Error al configurar la contraseña.');
+      setError(err.response?.data?.message || err.response?.data?.mensaje || 'Error al configurar la contraseña.');
     } finally {
       setLoading(false);
     }

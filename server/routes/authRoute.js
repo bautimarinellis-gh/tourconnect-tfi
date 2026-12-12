@@ -27,7 +27,9 @@ const authLimiter = rateLimit({
 // bloqueado 15 minutos sin haber errado ninguna contraseña.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  // Por IP: en la demo todos entran desde la misma máquina, así que el tope
+  // es más holgado que el bloqueo por cuenta (LOGIN_MAX_FALLIDOS).
+  max: Number(process.env.LOGIN_MAX_POR_IP) || 20,
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,

@@ -20,6 +20,7 @@ import { AuditoriaPage } from './pages/auditoria/AuditoriaPage';
 // Admin Pages
 import { AdminDashboard } from './pages/admin/Dashboard';
 import { AdminMayoristas } from './pages/admin/Mayoristas';
+import { AdminRespaldos } from './pages/admin/Respaldos';
 
 // Mayorista Pages
 import { MayoristaDashboard } from './pages/mayorista/Dashboard';
@@ -87,6 +88,7 @@ function App() {
                   <Route path="dashboard" element={<AdminDashboard />} />
                   <Route path="mayoristas" element={<AdminMayoristas />} />
                   <Route path="auditoria" element={<AuditoriaPage title="Mi actividad — Administrador" />} />
+                  <Route path="respaldos" element={<AdminRespaldos />} />
                   <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
                 </Routes>
               </PageWrapper>
