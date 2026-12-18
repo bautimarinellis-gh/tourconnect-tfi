@@ -4,6 +4,8 @@ Plataforma B2B SaaS que digitaliza la relación comercial entre **operadores may
 
 Trabajo Final de Ingeniería — Bautista Marinelli Scaglia, UAI, Facultad de Tecnología Informática (2026).
 
+📄 **Documento del trabajo:** [Trabajo Final de Ingeniería — TourConnect (PDF)](docs/Trabajo-Final-de-Ingenieria-TourConnect.pdf). Incluye el plan de negocios, el análisis y diseño del sistema, la arquitectura, las pruebas y los anexos.
+
 Stack MERN: React 19 + Vite en el cliente, Node.js + Express en el servidor y MongoDB Atlas con Mongoose. Las animaciones de la interfaz usan [Motion](https://motion.dev) (ex Framer Motion).
 
 En `/`, quien no tiene sesión ve la página de presentación (con el mapa de rutas y el avión que recorre el circuito del sistema al hacer scroll); con sesión, `/` lleva al panel del rol.
@@ -25,7 +27,6 @@ En `/`, quien no tiene sesión ve la página de presentación (con el mapa de ru
    | `MP_WEBHOOK_URL`, `MP_WEBHOOK_SECRET` | Opcionales: webhook público de Mercado Pago y su firma |
    | `ENABLE_EMAIL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | Envío de mails; con `ENABLE_EMAIL` distinto de `true` no se envía ninguno |
    | `JWT_EXPIRES_IN`, `INVITE_TOKEN_EXPIRES_HOURS`, `COTIZACION_EXPIRA_HORAS`, `TAREAS_PERIODICAS` | Opcionales: duración de la sesión (7d), de las invitaciones (48 h), de las cotizaciones (72 h) y si esta instancia corre los vencimientos (`true`) |
-
    | `TRUST_PROXY`, `LIMITE_GENERAL_POR_MINUTO`, `LOGIN_MAX_POR_IP`, `LOGIN_MAX_FALLIDOS`, `LOGIN_BLOQUEO_MINUTOS` | Opcionales de seguridad: proxies delante de la API (0 en local), tope general por IP (600/min), intentos de login fallidos por IP (20 cada 15 minutos) y bloqueo suave por cuenta (10 fallos → 10 minutos) |
    | `GEMINI_CUOTA_DIARIA`, `GEMINI_CUOTA_DIARIA_GLOBAL` | Opcionales: tope diario de preguntas con IA por mayorista (100) y total (500); al llegar, el asistente sigue en modo básico |
    | `BACKUP_AUTOMATICO`, `BACKUP_CONSERVAR`, `BACKUP_CLAVE` | Opcionales: backup diario de la base en `server/backups/`, cuántos se conservan (7) y la clave con la que se cifran (AES-256-GCM) |
@@ -87,7 +88,7 @@ Datos públicos del entorno de prueba de Mercado Pago Argentina. **No mueven din
 | Mastercard | 5031 7557 3453 0604 | 123 | 11/30 |
 | American Express | 3711 803032 57522 | 1234 | 11/30 |
 
-DNI del titular: `12345678`. Email del comprobante: cualquiera ficticio (por ejemplo `test_user_x@testuser.com`).
+DNI del titular: `12345678`. Email del comprobante: uno ficticio (por ejemplo `comprador.demo@testuser.com`). Probado el 14/12 con la **Mastercard**; con la Visa Mercado Pago respondió "Una de las partes con la que intentás hacer el pago es de prueba".
 
 El **nombre del titular** decide el resultado:
 
@@ -114,6 +115,7 @@ El **nombre del titular** decide el resultado:
 ## Estructura
 
 ```
+docs/                Documento del Trabajo Final de Ingeniería (PDF)
 server/              API REST (Node.js + Express)
   index.js           Arranque: middlewares globales, rutas, tareas periódicas
   config/            Conexión a MongoDB y validación del .env
@@ -153,10 +155,10 @@ La sesión viaja en una cookie HttpOnly (`token`); en `localStorage` solo se gua
 | Dónde | Comando | Qué hace |
 |---|---|---|
 | `server` | `npm run dev` | API con recarga automática (puerto 3000) |
-| `server` | `npm test` | Pruebas automatizadas (156 casos) |
+| `server` | `npm test` | Pruebas automatizadas (194 casos) |
 | `server` | `npm run seed:mesa` | Vacía y carga la base de la demo |
 | `server` | `npm run seed:admin` | Crea el admin de la plataforma |
 | `client` | `npm run dev` | App con recarga automática (puerto 5173) |
 | `client` | `npm run build` | Build de producción a `dist/` |
-| `client` | `npm test` | Pruebas del cliente (vitest) |
+| `client` | `npm test` | Pruebas del cliente (vitest, 10 casos) |
 | `client` | `npm run lint` | ESLint |

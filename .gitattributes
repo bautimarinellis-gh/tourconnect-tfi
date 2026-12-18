@@ -1,0 +1,8 @@
+# Archivos binarios: Git no los compara ni les cambia los finales de línea
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.mp4 binary
