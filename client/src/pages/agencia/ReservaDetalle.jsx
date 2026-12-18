@@ -198,6 +198,10 @@ export const AgenciaReservaDetalle = () => {
       setError('El método de pago y la fecha son obligatorios.');
       return;
     }
+    if (pagoForm.fecha_pago > todayDateInput()) {
+      setError('La fecha del pago no puede ser posterior al día de hoy.');
+      return;
+    }
     if (pagoForm.comprobante && !/^\d+$/.test(pagoForm.comprobante)) {
       setError('El número de comprobante solo puede contener números.');
       return;

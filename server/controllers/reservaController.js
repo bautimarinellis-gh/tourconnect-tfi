@@ -505,6 +505,19 @@ exports.informarPago = async (req, res, next) => {
       });
     }
 
+    // La fecha del pago tiene que ser una fecha real y no puede ser futura.
+    const fechaPago = typeof fecha_pago === 'string' ? fecha_pago.slice(0, 10) : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaPago) || Number.isNaN(new Date(`${fechaPago}T00:00:00Z`).getTime())) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(400).json({ success: false, message: 'La fecha del pago no es válida.' });
+    }
+    if (fechaPago > hoyDateString()) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(400).json({ success: false, message: 'La fecha del pago no puede ser posterior al día de hoy.' });
+    }
+
     if (comprobante && !/^\d+$/.test(comprobante)) {
       await session.abortTransaction();
       session.endSession();
